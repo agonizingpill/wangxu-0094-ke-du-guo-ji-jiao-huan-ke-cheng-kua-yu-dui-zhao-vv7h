@@ -1,7 +1,7 @@
 import logging
+import os
 import signal
 import threading
-import time
 
 from psycopg.types.json import Jsonb
 
@@ -12,6 +12,7 @@ from domain.tasks import run
 
 log = logging.getLogger(__name__)
 stop = threading.Event()
+THREADS = max(1, int(os.environ.get("WORKER_THREADS", "4")))
 
 
 def publish_heartbeat():
@@ -53,6 +54,16 @@ def perform_one() -> bool:
         return True
 
 
+def work_loop():
+    while not stop.is_set():
+        try:
+            if not perform_one():
+                stop.wait(0.25)
+        except Exception:
+            log.exception("Worker could not transact")
+            stop.wait(1)
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -60,13 +71,10 @@ def main():
     with transaction() as conn:
         conn.execute("SELECT 1 FROM jobs LIMIT 1")
     threading.Thread(target=publish_heartbeat, daemon=True).start()
+    for index in range(THREADS):
+        threading.Thread(target=work_loop, daemon=True, name=f"compare-worker-{index}").start()
     while not stop.is_set():
-        try:
-            if not perform_one():
-                stop.wait(0.25)
-        except Exception:
-            log.exception("Worker could not transact")
-            time.sleep(1)
+        stop.wait(0.5)
 
 
 if __name__ == "__main__":

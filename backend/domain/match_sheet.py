@@ -1,16 +1,26 @@
 from psycopg.types.json import Jsonb
 
 
-def save(conn, request_id, matches):
+def save(conn, request_id, sheet):
+    """Persist the issued sheet: positioned candidates first, then excluded matches."""
     with conn.cursor() as cursor:
         cursor.executemany(
             "INSERT INTO course_match(request_id,course_code,rank,score,evidence,exclusions) "
             "VALUES (%s,%s,%s,%s,%s,%s)",
             [
                 (request_id, row["course_code"], rank, row["score"], Jsonb(row["evidence"]), row["exclusions"])
-                for rank, row in enumerate(matches, 1)
+                for rank, row in enumerate(sheet, 1)
             ],
         )
+
+
+def sheet_counts(conn, request_id):
+    return conn.execute(
+        "SELECT count(*) AS matches, "
+        "count(*) FILTER (WHERE cardinality(exclusions) = 0) AS eligible "
+        "FROM course_match WHERE request_id=%s",
+        (request_id,),
+    ).fetchone()
 
 
 def for_review(conn, request_id):

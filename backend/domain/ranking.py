@@ -1,34 +1,34 @@
-from collections import defaultdict
 from decimal import Decimal
 
 from domain.catalog import exclusions
 from domain.lexical import matched_concepts, occurs, units
 
 
-def score(brief, courses, approved_aliases):
-    source_aliases = [entry for entry in approved_aliases if entry["locale"] == brief["locale"]]
-    concepts = matched_concepts(brief["search_text"], source_aliases)
-    by_locale = defaultdict(list)
-    for alias in approved_aliases:
-        if alias["concept"] in concepts:
-            by_locale[alias["locale"]].append((alias["concept"], alias["phrase"], units(alias["phrase"])))
+def score(brief, compiled_courses, source_aliases):
+    """Rank the compiled catalog for one brief.
 
+    compiled_courses come from domain.catalog.compiled_catalog with glossary
+    hits and tokenized titles precomputed, and source_aliases are the approved
+    aliases for the brief locale. The ordering keeps the historical caliber —
+    reviewable candidates first, then score, then course code — while the
+    weekly desk rotation in domain.rotation reorders equal scores afterwards.
+    """
+    concepts = matched_concepts(brief["search_text"], source_aliases)
+    query_units = None
     matches = []
-    for course in courses:
-        title, overview = units(course["title"]), units(course["overview"])
+    for course in compiled_courses:
         evidence = {}
-        for concept, label, phrase in by_locale[course["locale"]]:
-            title_hit = occurs(title, phrase)
-            weight = 3 if title_hit else 1 if occurs(overview, phrase) else 0
-            if weight and (concept not in evidence or weight > evidence[concept]["weight"]):
+        for concept, (weight, field, phrase) in course["hits"].items():
+            if concept in concepts:
                 evidence[concept] = {
-                    "source": concepts[concept], "translation": label,
-                    "field": "title" if title_hit else "overview", "weight": weight,
+                    "source": concepts[concept], "translation": phrase,
+                    "field": field, "weight": weight,
                 }
         # Same-locale titles can also match exact words outside the glossary.
         if not evidence and course["locale"] == brief["locale"]:
-            query = units(brief["search_text"])
-            if occurs(title, query):
+            if query_units is None:
+                query_units = units(brief["search_text"])
+            if occurs(course["title_units"], query_units):
                 evidence["literal"] = {
                     "source": brief["search_text"], "field": "title", "weight": 1,
                 }
@@ -36,7 +36,8 @@ def score(brief, courses, approved_aliases):
             denominator = 3 * max(len(concepts), 1)
             relevance = Decimal(sum(x["weight"] for x in evidence.values())) / Decimal(denominator)
             matches.append({
-                "course_code": course["code"], "score": relevance.quantize(Decimal("0.001")),
+                "course_code": course["code"], "campus": course["campus"],
+                "score": relevance.quantize(Decimal("0.001")),
                 "evidence": evidence, "exclusions": exclusions(course, brief),
             })
     return sorted(matches, key=lambda row: (bool(row["exclusions"]), -row["score"], row["course_code"]))

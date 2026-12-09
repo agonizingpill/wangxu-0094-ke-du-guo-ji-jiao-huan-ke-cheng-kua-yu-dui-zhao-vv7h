@@ -39,10 +39,13 @@ Nginx 入口是 `http://localhost:18393`，FastAPI 是 `http://localhost:19393`�
 
 根据请求语种先执行不重叠最长词条匹配，再从已审核词典按候选课程语种展开。去除拉丁字母重音，保留拉丁单词边界，中文逐字匹配。每个概念只保留最强命中，标题给 3 分，简介给 1 分。总分除以查询概念数乘 3。同语种标题全文匹配可给 1 分。可提交候选优先，再按得分及课程编号稳定排序。无词条命中会生成空清单供审核。异步比对持久化命中译词、字段、分值与排除原因，提交时按目录数据再检查资格。
 
+复核桌每周只设 12 个位置：每张对照单最多安排 12 门合格候选，落选原因保留在单内但不占位置。同分候选不再按编号排队，而是按累计上位次数轮换，临近截止（校区复核截止日落在当周）的课程在同分课中优先入座，轮换计数随后拉平，任意两门同分课的落选次数相差不超过两次。课程中途停开即退出候选，空出的位置由同分课按轮换补上。已发出的对照单与失败重试都按原名单回读，不重复计算也不新增复核位。比对任务按目录与词表内容指纹缓存编译结果，目录或词表变动（如课程停开）会自动重建。
+
 | 约束 | 代码 |
 |---|---|
 | 语种 `zh/en/fr` 与学期 `autumn/spring` | `domain/contracts.py`、`010_exchange_catalog.sql`、`020_equivalency_requests.sql` |
 | 请求状态 `draft/queued/review/submitted` | `domain/briefs.py`、`domain/tasks.py`、`domain/submission.py`、`020_equivalency_requests.sql` |
+| 每周 12 个复核位、同分轮换与校区截止 | `domain/rotation.py`、`domain/catalog.py`、`030_review_desk.sql` |
 
 `backend/domain/` 存放术语、目录、匹配、清单与提交模块。`backend/migrations/` 定义约束。`gateway/` 是 HTTP 反代配置。运行时包含 Python 3.11.2/FastAPI、PostgreSQL 16、Redis 7、独立 Python worker 和 Nginx。通过 Compose 日志诊断 API/worker，本地可用已启动的 PostgreSQL/Redis 启动 `uvicorn main:app` 并另起 `python -m core.queue_worker`。许可证见 `LICENSE`。
 
@@ -63,6 +66,7 @@ Nginx 入口是 `http://localhost:18393`，FastAPI 是 `http://localhost:19393`�
 │   │   ├── glossary.py      管理交换课程检索用的双语词表
 │   │   ├── lexical.py       计算跨语检索依赖的词项匹配
 │   │   ├── ranking.py       结合查询相关性和学分要求为课程排序
+│   │   ├── rotation.py      每周复核位的同分轮换、截止优先与落选计数
 │   │   ├── match_sheet.py   生成记录命中依据的待审对照单
 │   │   ├── tasks.py         为 worker 注册本项目的异步任务
 │   │   └── seed.py          准备业务演示数据

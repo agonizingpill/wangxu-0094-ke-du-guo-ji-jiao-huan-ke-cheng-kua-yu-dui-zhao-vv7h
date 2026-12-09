@@ -16,6 +16,9 @@ COURSES = [
     ("FR-312", "Modélisation en hydrologie", "European catchment design.", "fr", 6, "autumn", "Hauterive", False),
     ("EN-240", "Land surveying", "Practice with elevation and positioning.", "en", 5, "autumn", "Westmere", True),
 ]
+# Campus review deadlines as days from seeding: Hauterive closes in two days,
+# Westmere keeps two weeks, so only Hauterive is urgent in the current week.
+CAMPUS_DEADLINES = [("Hauterive", 2), ("Westmere", 14)]
 
 
 def seed(conn):
@@ -31,6 +34,11 @@ def seed(conn):
         cursor.executemany(
             "INSERT INTO partner_course VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             COURSES,
+        )
+        cursor.executemany(
+            "INSERT INTO campus_deadline(campus,review_deadline) VALUES (%s, CURRENT_DATE + %s) "
+            "ON CONFLICT (campus) DO NOTHING",
+            CAMPUS_DEADLINES,
         )
     conn.execute(
         "INSERT INTO equivalency_request(reference,home_course,search_text,locale,semester,minimum_credits) "
